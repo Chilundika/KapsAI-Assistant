@@ -65,7 +65,7 @@ async function serveStatic(req, res, pathname) {
       'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'strict-origin-when-cross-origin',
-      ...(ext === '.html' ? { 'Content-Security-Policy': "frame-ancestors 'self'" } : {}),
+      ...(ext === '.html' ? { 'Content-Security-Policy': "frame-ancestors 'self' https://kapssparessolution.co.zm https://www.kapssparessolution.co.zm http://localhost:8080 http://127.0.0.1:8080" } : {}),
       ...(ext === '.js' ? { 'Cross-Origin-Resource-Policy': 'cross-origin' } : {}),
     });
     res.end(req.method === 'HEAD' ? undefined : data);

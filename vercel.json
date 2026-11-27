@@ -20,7 +20,7 @@
     {
       "source": "/(.*)",
       "headers": [
-        { "key": "Content-Security-Policy", "value": "frame-ancestors 'self'" },
+        { "key": "Content-Security-Policy", "value": "frame-ancestors 'self' https://kapssparessolution.co.zm https://www.kapssparessolution.co.zm http://localhost:8080 http://127.0.0.1:8080" },
         { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
         { "key": "X-Content-Type-Options", "value": "nosniff" }
       ]
