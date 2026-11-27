@@ -4,6 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>KAPS Assistant preview</title>
+  <script>
+    (function () {
+      var framed = false;
+      try { framed = window.self !== window.top; } catch (e) { framed = true; }
+      if (framed) document.documentElement.classList.add('kaps-framed');
+    })();
+  </script>
   <meta name="robots" content="noindex">
   <style>
     /* Hostile host styles. The widget lives in a shadow root and must ignore these. */
@@ -16,6 +23,9 @@
     .banner { background: #111; color: #fff; padding: 10px 16px; font-size: 14px; }
     pre { background: #111; color: #f5f5f5; padding: 14px; overflow: auto; font-family: ui-monospace, Consolas, monospace !important; font-size: 13px; border-radius: 8px; }
     code, pre code { font-family: ui-monospace, Consolas, monospace !important; }
+    /* The KAPS website frames this URL. Visitors there should see the chat, not this preview. */
+    html.kaps-framed .banner, html.kaps-framed .page { display: none !important; }
+    html.kaps-framed, html.kaps-framed body { margin: 0; height: 100%; background: #f6f6f7; overflow: hidden; }
   </style>
 </head>
 <body>
@@ -38,6 +48,6 @@
       if (window.KAPSAssistant) KAPSAssistant.open();
     });
   </script>
-  <script src="/widget.js" data-position="bottom-right" defer></script>
+  <script src="/widget.js?v=2" data-position="bottom-right" defer></script>
 </body>
 </html>

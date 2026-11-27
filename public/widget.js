@@ -31,7 +31,11 @@
 
   var configuredUrl = script && (script.getAttribute('data-assistant-url') || script.getAttribute('data-api'));
   var API_BASE = (configuredUrl || scriptOrigin).replace(/\/+$/, '') || scriptOrigin;
-  var OPEN_ON_LOAD = !!script && script.getAttribute('data-open') === 'true';
+  // The KAPS site opens this page in an iframe that already has its own header.
+  // Fill that frame with the chat and skip the preview page around it.
+  var FRAMED = false;
+  try { FRAMED = window.self !== window.top; } catch (e) { FRAMED = true; }
+  var OPEN_ON_LOAD = FRAMED || (!!script && script.getAttribute('data-open') === 'true');
   var POSITION = script && script.getAttribute('data-position') === 'bottom-left' ? 'bottom-left' : 'bottom-right';
 
   // The server replaces this literal with OPENING_MESSAGE from system-prompt.js.
@@ -131,6 +135,9 @@
     'transition:opacity .22s ease,transform .26s cubic-bezier(.2,.9,.3,1.1),visibility 0s linear .26s;}',
     '.root.is-open .panel{opacity:1;transform:none;pointer-events:auto;visibility:visible;transition:opacity .22s ease,transform .26s cubic-bezier(.2,.9,.3,1.1),visibility 0s;}',
     '.root.pos-bl .panel{left:max(16px,env(safe-area-inset-left));right:auto;transform-origin:bottom left;}',
+    '.root.is-framed .panel{top:0;right:0;bottom:0;left:0;width:auto;height:auto;max-height:none;border:0;border-radius:0;box-shadow:none;}',
+    '.root.is-framed .launcher{display:none !important;}',
+    '.root.is-framed .head{display:none;}',
 
     /* Header */
     '.head{display:flex;align-items:center;gap:10px;padding:12px 10px 12px 14px;color:#fff;',
@@ -349,6 +356,7 @@
     var $ = function (id) { return shadow.getElementById(id); };
     el.root = shadow.querySelector('.root');
     el.root.classList.add(POSITION === 'bottom-left' ? 'pos-bl' : 'pos-br');
+    if (FRAMED) el.root.classList.add('is-framed');
     el.panel = $('kaps-panel');
     el.launcher = $('kaps-launcher');
     el.log = $('kaps-log');
@@ -496,7 +504,8 @@
     scrollToBottom();
     if (!wasOpen) maybeSpeakGreeting();
     // Don't pop the keyboard open on phones automatically.
-    if (!window.matchMedia('(max-width: 480px)').matches) {
+    // A framed chat has no close button of its own, so the composer takes focus.
+    if (FRAMED || !window.matchMedia('(max-width: 480px)').matches) {
       setTimeout(function () { el.input.focus({ preventScroll: true }); }, 120);
     } else {
       setTimeout(function () { el.close.focus({ preventScroll: true }); }, 120);
