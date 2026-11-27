@@ -57,7 +57,8 @@
   var state = {
     messages: [],      // [{ role: 'user'|'assistant', content }]
     open: false,
-    speakReplies: false,
+    speakReplies: true,
+    audioChosen: false,
     busy: false,
     controller: null,  // AbortController of the in-flight request
     voice: false,      // hands-free voice conversation active
@@ -75,8 +76,10 @@
             return m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string';
           })
           .slice(-MAX_STORED);
-        state.speakReplies = !!saved.speakReplies;
       }
+      // Only an explicit speaker toggle overrides the default (audio on).
+      if (saved && saved.audioChosen === true) state.speakReplies = !!saved.speakReplies;
+      if (saved && saved.audioChosen === true) state.audioChosen = true;
     } catch (e) { /* storage unavailable or corrupt */ }
   }
 
@@ -85,7 +88,7 @@
       state.messages = state.messages.slice(-MAX_STORED);
       sessionStorage.setItem(
         STORE_KEY,
-        JSON.stringify({ messages: state.messages, speakReplies: state.speakReplies })
+        JSON.stringify({ messages: state.messages, speakReplies: state.speakReplies, audioChosen: state.audioChosen })
       );
     } catch (e) { /* ignore quota / privacy mode */ }
   }
@@ -234,7 +237,7 @@
     '<header class="head">' +
     '<div class="avatar" aria-hidden="true">KAPS</div>' +
     '<div class="titles"><p class="title" id="kaps-title">KAPS Assistant</p><p class="subtitle">Spares That Drive You</p></div>' +
-    '<button class="hbtn" id="kaps-speak" type="button" aria-pressed="false" aria-label="Read replies aloud" title="Read replies aloud">' + ICONS.spkOff + ICONS.spkOn + '</button>' +
+    '<button class="hbtn" id="kaps-speak" type="button" aria-pressed="true" aria-label="Read replies aloud" title="Stop reading replies aloud">' + ICONS.spkOff + ICONS.spkOn + '</button>' +
     '<button class="hbtn" id="kaps-reset" type="button" aria-label="Start a new conversation" title="New conversation">' + ICONS.reset + '</button>' +
     '<button class="hbtn" id="kaps-close" type="button" aria-label="Close chat" title="Close">' + ICONS.close + '</button>' +
     '</header>' +
@@ -245,7 +248,7 @@
     '<button class="cbtn mic" id="kaps-mic" type="button" aria-label="Start voice conversation" title="Talk to KAPS">' + ICONS.mic + '</button>' +
     '<button class="cbtn send" id="kaps-send" type="submit" aria-label="Send message" disabled>' + ICONS.send + '</button>' +
     '</form>' +
-    '<div class="foot" id="kaps-foot">Type a message, or use the microphone. Replies are read aloud only after you turn the speaker on.</div>' +
+    '<div class="foot" id="kaps-foot">Type a message, or use the microphone. Replies are read aloud until you mute the speaker.</div>' +
     '</div>' +
     '<button class="launcher" id="kaps-launcher" type="button" aria-label="Ask KAPS. Open the KAPS Assistant chat." aria-expanded="false" aria-controls="kaps-panel">' +
     '<span class="badge" aria-hidden="true">KAPS</span><span class="label">Ask KAPS</span><span class="ic ic-close">' + ICONS.close + '</span>' +
@@ -367,9 +370,15 @@
       el.mic.title = 'Voice input is unavailable in this browser';
       el.mic.setAttribute('aria-label', 'Voice input is unavailable in this browser');
       el.foot.textContent = 'Voice input is unavailable in this browser. You can still type your message.';
+    } else if (!synth) {
+      el.foot.textContent = 'Type a message, or use the microphone. Read-aloud is unavailable in this browser.';
     }
     if (!synth) el.speak.hidden = true;
-    el.speak.setAttribute('aria-pressed', String(state.speakReplies && !!synth));
+    syncSpeakButton();
+    el.panel.addEventListener('pointerdown', function (e) {
+      if (e.target && e.target.closest && e.target.closest('#kaps-speak')) return;
+      resumeBlockedGreeting();
+    });
 
     el.launcher.addEventListener('click', function () { state.open ? close() : open(); });
     el.close.addEventListener('click', close);
@@ -476,6 +485,7 @@
   // ---------------------------------------------------------------------------
   function open() {
     if (!host) return;
+    var wasOpen = state.open;
     state.open = true;
     el.root.classList.add('is-open');
     el.panel.inert = false;
@@ -484,6 +494,7 @@
     el.launcher.setAttribute('aria-label', 'Close KAPS Assistant chat');
     saveState();
     scrollToBottom();
+    if (!wasOpen) maybeSpeakGreeting();
     // Don't pop the keyboard open on phones automatically.
     if (!window.matchMedia('(max-width: 480px)').matches) {
       setTimeout(function () { el.input.focus({ preventScroll: true }); }, 120);
@@ -628,12 +639,12 @@
           saveState();
         }
 
-        if (state.voice) {
+        if (state.speakReplies) {
           speak(reply, function () {
-            if (state.voice && state.open) startListening();
+            if (state.voice && state.open && state.speakReplies) startListening();
           });
-        } else if (state.speakReplies) {
-          speak(reply);
+        } else if (state.voice && state.open) {
+          startListening();
         }
       });
   }
@@ -791,11 +802,24 @@
       u.pitch = 1;
       u.onend = next;
       u.onerror = function (e) {
+        if (token !== state.speakToken) return;
         if (e && (e.error === 'interrupted' || e.error === 'canceled')) return;
+        if (e && e.error === 'not-allowed') {
+          state.speakToken++;
+          if (!state.voice) setStatus('');
+          onDone('blocked');
+          return;
+        }
         next();
       };
-      synth.speak(u);
-      if (synth.paused) synth.resume();
+      try {
+        synth.speak(u);
+        if (synth.paused) synth.resume();
+      } catch (err) {
+        state.speakToken++;
+        if (!state.voice) setStatus('');
+        onDone('blocked');
+      }
     }
     next();
   }
@@ -822,12 +846,55 @@
     } catch (e) { /* ignore */ }
   }
 
+  function syncSpeakButton() {
+    if (!el.speak) return;
+    var on = !!(state.speakReplies && synth);
+    el.speak.setAttribute('aria-pressed', on ? 'true' : 'false');
+    el.speak.setAttribute('title', on ? 'Stop reading replies aloud' : 'Read replies aloud');
+  }
+
+  // Greeting is spoken once per page load. Reopening must not read it, or older messages, again.
+  var greetingSpoken = false;
+  var greetingBlocked = false;
+  var audioHintShown = false;
+
+  function maybeSpeakGreeting() {
+    if (!synth || !state.speakReplies || greetingSpoken || greetingBlocked) return;
+    if (state.messages.length) {
+      greetingSpoken = true;
+      return;
+    }
+    greetingSpoken = true;
+    speak(OPENING_MESSAGE, function (reason) {
+      if (reason === 'blocked') {
+        greetingSpoken = false;
+        greetingBlocked = true;
+        if (!audioHintShown) {
+          audioHintShown = true;
+          setStatus('Audio is on. Tap the chat once to hear the greeting.', 'info');
+        }
+      }
+    });
+  }
+
+  function resumeBlockedGreeting() {
+    if (!greetingBlocked || !state.speakReplies || !synth) return;
+    greetingBlocked = false;
+    maybeSpeakGreeting();
+  }
+
   function toggleSpeak() {
     state.speakReplies = !state.speakReplies;
-    el.speak.setAttribute('aria-pressed', String(state.speakReplies));
-    el.speak.setAttribute('title', state.speakReplies ? 'Stop reading replies aloud' : 'Read replies aloud');
-    if (state.speakReplies) unlockSpeech();
-    else if (!state.voice) stopSpeaking();
+    state.audioChosen = true;
+    syncSpeakButton();
+    if (state.speakReplies) {
+      unlockSpeech();
+    } else {
+      greetingBlocked = false;
+      if (!greetingSpoken) greetingSpoken = true;
+      stopSpeaking();
+      if (state.voice && state.open) startListening();
+    }
     saveState();
   }
 
