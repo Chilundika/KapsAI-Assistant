@@ -1,0 +1,9 @@
+node_modules/
+.env
+.vercel
+*.log
+scratch-*.mjs
+
+# Markdown files that should not be committed
+*prompt-for-antigravity.md
+*README.md
